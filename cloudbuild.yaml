@@ -1,0 +1,67 @@
+
+steps:
+
+  - name: "python:3.12"
+    entrypoint: "bash"
+    args:
+      - "-c"
+      - |
+        set -e
+        python -m pip install --upgrade pip
+        pip install -r requirements-dev.txt
+        python -m pytest -v
+
+  - name: "gcr.io/cloud-builders/docker"
+    entrypoint: "bash"
+    args:
+      - "-c"
+      - |
+        if [ "${_DEPLOY}" = "true" ]; then
+          docker build \
+            -t "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_IMAGE_NAME}:${COMMIT_SHA}" .
+        else
+          echo "PR build: skipping Docker build"
+        fi
+
+  - name: "gcr.io/cloud-builders/docker"
+    entrypoint: "bash"
+    args:
+      - "-c"
+      - |
+        if [ "${_DEPLOY}" = "true" ]; then
+          docker push \
+            "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_IMAGE_NAME}:${COMMIT_SHA}"
+        else
+          echo "PR build: skipping Docker push"
+        fi
+
+  - name: "gcr.io/google.com/cloudsdktool/google-cloud-cli:stable"
+    entrypoint: "bash"
+    args:
+      - "-c"
+      - |
+        if [ "${_DEPLOY}" = "true" ]; then
+          bash scripts/deploy-and-promote.sh
+        else
+          echo "PR build: skipping Cloud Run deployment"
+        fi
+    env:
+      - "COMMIT_SHA=$COMMIT_SHA"
+      - "PROJECT_ID=$PROJECT_ID"
+      - "REGION=${_REGION}"
+      - "REPOSITORY=${_REPOSITORY}"
+      - "IMAGE_NAME=${_IMAGE_NAME}"
+      - "SERVICE=${_SERVICE}"
+
+substitutions:
+  _DEPLOY: "false"
+  _REGION: "asia-south1"
+  _REPOSITORY: "biki-service"
+  _IMAGE_NAME: "biki-api"
+  _SERVICE: "biki-api"
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: "1200s"
+
